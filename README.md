@@ -248,3 +248,7 @@ Clipdeck uses Windows OCR on this PC to index text in new and existing captured 
 ### Edit a screenshot copy
 
 Open a screenshot and choose Edit. Drag on the image to crop, blur, highlight, draw a box or add an arrow. Rotate, undo, copy or paste the edited PNG. Esc discards the edits and returns to the original. Blur is a visual effect, not secure redaction.
+
+### Smart search and collections
+
+Combine app:chrome, type:image, today, pinned:yes or size:>1mb with a search phrase. Put a phrase in double quotes to match it literally. Open Collections from the menu or press Ctrl+Shift+K. Create a named color collection, add or remove selected clips, and use Alt+1 through Alt+9 for the first nine collections. Search with collection:"Work notes". Collections follow your existing history retention settings. Pin clips you want to keep.

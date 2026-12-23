@@ -1,8 +1,11 @@
 #[cfg(test)]
 mod copy_tests;
+mod find;
+mod groups;
 mod tests;
 mod write;
 use crate::clip::{Clip, Format};
+pub use groups::Group;
 use rusqlite::{Connection, Result, params};
 use sha2::{Digest, Sha256};
 use std::path::Path;
@@ -120,6 +123,9 @@ pub fn migrate(db: &mut Connection) -> Result<bool> {
         }
         tx.execute_batch("CREATE INDEX IF NOT EXISTS clips_order ON clips(pinned DESC,rank DESC)")?;
         tx.execute_batch("CREATE TABLE IF NOT EXISTS image_text(clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, body TEXT NOT NULL)")?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS collections(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,label TEXT UNIQUE NOT NULL,color INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS members(collection INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,clip INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,PRIMARY KEY(collection,clip));
+        CREATE INDEX IF NOT EXISTS clip_members ON members(clip);")?;
         let had_fts: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='clips_fts')",
             [],
@@ -190,8 +196,13 @@ impl Store {
         Ok(self.page(query, 0, None, i64::MAX as usize - 1)?.clips)
     }
 
-    fn criteria(&self, sql: &mut String, query: &str, filter: usize) -> Result<Option<String>> {
-        let q = query.to_lowercase();
+    fn criteria(
+        &self,
+        sql: &mut String,
+        query: &str,
+        filter: usize,
+    ) -> Result<Vec<rusqlite::types::Value>> {
+        let (q, extra, mut args) = find::parse(query);
         let pattern = (!q.is_empty()).then(|| {
             format!(
                 "%{}%",
@@ -224,15 +235,18 @@ impl Store {
         } else if pattern.is_some() {
             sql.push_str(" AND search LIKE ?1 ESCAPE '\\'");
         }
-        Ok(pattern)
+        sql.push_str(&extra);
+        args[0] = pattern.map_or(rusqlite::types::Value::Null, Into::into);
+        Ok(args)
     }
 
     pub fn image_ids(&self, query: &str, filter: usize) -> Result<Vec<i64>> {
         let mut sql = "SELECT id FROM clips".to_string();
-        let pattern = self.criteria(&mut sql, query, filter)?;
-        sql.push_str(" AND kind='image' ORDER BY pinned DESC,rank DESC,id ASC");
+        let mut args = self.criteria(&mut sql, query, filter)?;
+        args[4] = (-1i64).into();
+        sql.push_str(" AND kind='image' ORDER BY pinned DESC,rank DESC,id ASC LIMIT ?5");
         let mut stmt = self.db.prepare_cached(&sql)?;
-        let mut rows = stmt.query(rusqlite::params_from_iter(pattern))?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(args))?;
         let mut ids = vec![];
         while let Some(r) = rows.next()? {
             ids.push(r.get(0)?);
@@ -259,7 +273,7 @@ impl Store {
              CASE WHEN kind='files' AND text<>'' THEN length(text)-length(replace(text,char(10),''))+1 ELSE 0 END,
              copies,file_path,screenshot_title,source_exe,pastes,plain_pastes,file_kinds,rank
              FROM clips");
-        let pattern = self.criteria(&mut sql, query, filter)?;
+        let mut args = self.criteria(&mut sql, query, filter)?;
         // The existing clips_order index uses ascending rowid for tied ranks.
         if after.is_some() {
             sql.push_str(" AND (pinned,rank) <= (?2,?3) AND ((pinned,rank) < (?2,?3) OR id > ?4)");
@@ -267,13 +281,15 @@ impl Store {
         // Numbered slots allow the optional predicates to share a single binding list.
         sql.push_str(" ORDER BY pinned DESC,rank DESC,id ASC LIMIT ?5");
         let mut stmt = self.db.prepare_cached(&sql)?;
-        let mut rows = stmt.query(params![
-            pattern,
-            after.map(|c| c.pinned),
-            after.map(|c| c.rank),
-            after.map(|c| c.id),
-            i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX)
-        ])?;
+        if let Some(c) = after {
+            args[1] = i64::from(c.pinned).into();
+            args[2] = c.rank.into();
+            args[3] = c.id.into();
+        }
+        args[4] = i64::try_from(limit.saturating_add(1))
+            .unwrap_or(i64::MAX)
+            .into();
+        let mut rows = stmt.query(rusqlite::params_from_iter(args))?;
         let mut clips = Vec::new();
         let mut last = None;
         while let Some(r) = rows.next()? {

@@ -53,6 +53,7 @@ pub(super) enum View {
         rows: Vec<(&'static str, String)>,
     },
     Settings(super::settings::Settings),
+    Collections(super::collections::Panel),
 }
 
 pub(super) struct Gallery {
@@ -458,6 +459,17 @@ impl Popup {
                     _ => false,
                 }
             }
+            View::Collections(_) => match key {
+                "escape" => {
+                    self.back(window, cx);
+                    true
+                }
+                "enter" => {
+                    self.save_group(window, cx);
+                    true
+                }
+                _ => false,
+            },
             View::Settings(_) => self.settings_key(event, window, cx),
             View::Details { .. } => {
                 if key == "escape" {
@@ -518,6 +530,13 @@ impl Popup {
                 self.set_filter(key.parse::<usize>().unwrap() - 1, cx)
             }
             "d" if mods.control && !mods.alt && !mods.shift => self.toggle_density(cx),
+            "k" if mods.control && mods.shift => self.collections(None, window, cx),
+            "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" if mods.alt && !mods.control => {
+                let groups = self.store.borrow().groups().unwrap_or_default();
+                if let Some(group) = groups.get(key.parse::<usize>().unwrap() - 1) {
+                    self.browse_group(&group.name, window, cx);
+                }
+            }
             "," if mods.control => self.open_settings(window, cx),
             "up" | "down" => self.selection.navigate(
                 &self.clips.iter().map(|c| c.id).collect::<Vec<_>>(),
@@ -592,6 +611,7 @@ impl Popup {
             ],
             View::Edit { .. } => &[("Ctrl+S", "save"), ("Esc", "cancel")],
             View::Details { .. } => &[("Esc", "back")],
+            View::Collections(_) => &[("Enter", "save"), ("Esc", "back")],
             View::Settings(s) if s.recording => &[("Esc", "cancel recording")],
             View::Settings(_) => &[("Esc", "back")],
         }

@@ -127,6 +127,16 @@ pub(super) fn build(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    let group_view = view.clone();
+    menu = menu.item(entry(
+        "Collections…",
+        IconName::FolderOpen,
+        Some("Ctrl+Shift+K"),
+        Tone::Normal,
+        move |window, cx| {
+            let _ = group_view.update(cx, |this, cx| this.collections(Some(id), window, cx));
+        },
+    ));
     if selection.0 > 1 {
         return menu
             .min_w(px(232.))
@@ -348,7 +358,17 @@ pub(super) fn header(
     };
     let keep_view = view.clone();
     let settings_view = view.clone();
+    let groups = view.clone();
     menu.min_w(px(232.))
+        .item(entry(
+            "Collections…",
+            IconName::FolderOpen,
+            Some("Ctrl+Shift+K"),
+            Tone::Normal,
+            move |window, cx| {
+                let _ = groups.update(cx, |this, cx| this.collections(None, window, cx));
+            },
+        ))
         .item(PopupMenuItem::label("List density"))
         .item(density("Comfortable", !compact))
         .item(density("Compact", compact))
