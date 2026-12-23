@@ -12,9 +12,6 @@ use windows::{
 pub struct Target(usize);
 
 impl Target {
-    pub(super) fn raw(self) -> usize {
-        self.0
-    }
     pub fn is_app(self) -> bool {
         let mut pid = 0;
         unsafe {
@@ -57,7 +54,7 @@ impl Target {
         }
     }
 
-    pub fn paste(self, mouse: bool) -> Result<()> {
+    pub fn paste(self) -> Result<()> {
         unsafe {
             let hwnd = HWND(self.0 as *mut _);
             if !IsWindow(Some(hwnd)).as_bool() {
@@ -67,11 +64,7 @@ impl Target {
                 ));
             }
             // The hotkey/Enter is user input; direct foreground activation is attempted first.
-            let restored = if mouse {
-                GetForegroundWindow() == hwnd
-            } else {
-                self.restore()
-            };
+            let restored = self.restore();
             if !restored || GetForegroundWindow() != hwnd {
                 return Err(windows::core::Error::new(
                     windows::core::HRESULT(0x80004005u32 as i32),

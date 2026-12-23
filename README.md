@@ -134,7 +134,7 @@ Get `clipdeck-0.1.12-windows-x64.zip` from the
 
 Clipdeck runs in the background with a tray icon:
 
-- **Left-click** the tray icon to open the popup (click again to close it).
+- **Left-click** the tray icon to open the popup with search focused. Start typing immediately, or click again to close it.
 - **Right-click** for Open, Pause recording, Settings, Check for updates and Quit.
 - Starting it a second time just opens the running copy.
 

@@ -83,7 +83,6 @@ impl Popup {
         } else {
             self.target
         };
-        let mouse = self.mode.is_mouse() && !keep;
         let delay = self.config.paste_delay_ms;
         let task = cx.background_spawn(async move {
             let mut clips = vec![];
@@ -106,7 +105,7 @@ impl Popup {
                 .map_err(|e| e.to_string())?;
             if paste {
                 std::thread::sleep(std::time::Duration::from_millis(delay));
-                target.paste(mouse).map_err(|e| e.to_string())?;
+                target.paste().map_err(|e| e.to_string())?;
                 platform::clipboard_batch_sent(
                     clips
                         .iter()

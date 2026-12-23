@@ -30,22 +30,7 @@ pub struct Hooks {
 
 pub(super) const FILTERS: [&str; 6] = ["All", "Links", "Images", "Text", "Files", "Pinned"];
 
-/// A file clip shows under Files, and under Images too when every file is an image.
-pub(super) fn matches(filter: usize, clip: &Clip) -> bool {
-    match filter {
-        1 => clip.kind == "link",
-        2 => {
-            clip.kind == "image"
-                || (clip.kind == "files"
-                    && clip.file_count > 0
-                    && clip.file_kinds().iter().all(|k| *k == Kind::Image))
-        }
-        3 => clip.is_text(),
-        4 => clip.kind == "files",
-        5 => clip.pinned,
-        _ => true,
-    }
-}
+const PAGE_SIZE: usize = 100;
 
 pub(super) enum View {
     List,
@@ -104,7 +89,8 @@ pub(super) struct Menu {
 pub struct Popup {
     pub(super) view: View,
     pub(super) history: Vec<View>,
-    pub(super) mode: super::mode::Mode,
+    next: Option<crate::store::Cursor>,
+    pending: bool,
     pub(super) store: Rc<RefCell<Store>>,
     pub(super) input: Entity<InputState>,
     pub(super) focus: FocusHandle,
@@ -139,20 +125,20 @@ impl Popup {
         cx: &mut Context<Self>,
     ) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder("Search your clipboard"));
-        input.update(cx, |s, cx| s.focus(window, cx));
         let change = cx.subscribe_in(&input, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::Change) {
                 this.selection = Default::default();
-                this.reload(cx);
+                this.first_page(cx);
             }
         });
         let theme = cx.observe_window_appearance(window, |_, window, cx| {
             super::sync_theme(Some(window), cx);
         });
-        let mut this = Self {
+        Self {
             view: View::List,
             history: vec![],
-            mode: super::mode::Mode::Keyboard,
+            next: None,
+            pending: false,
             store,
             input,
             focus: cx.focus_handle(),
@@ -173,9 +159,7 @@ impl Popup {
             update_action: hooks.update_action,
             press: None,
             _subscriptions: vec![change, theme],
-        };
-        this.reload(cx);
-        this
+        }
     }
     pub fn reopen(
         &mut self,
@@ -184,17 +168,21 @@ impl Popup {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if mouse && platform::visible(window) {
-            platform::hide_popup(window);
-            return;
+        use super::mode::OpenAction;
+        match OpenAction::for_popup(mouse, platform::visible(window)) {
+            OpenAction::Hide => {
+                platform::hide_popup(window);
+                return;
+            }
+            OpenAction::Activate => {
+                self.activate(window, cx);
+                if matches!(self.view, View::List) {
+                    self.input.update(cx, |s, cx| s.focus(window, cx));
+                }
+                return;
+            }
+            OpenAction::Search => {}
         }
-        if platform::visible(window) {
-            self.mode.search();
-            platform::mouse_mode(window, false, self.target);
-            self.activate(window, cx);
-            return;
-        }
-        self.mode = super::mode::Mode::opened(mouse);
         if !target.is_app() {
             self.target = target;
         }
@@ -206,22 +194,22 @@ impl Popup {
         self.view = View::List;
         self.history.clear();
         self.menu = None;
-        self.input.update(cx, |s, cx| {
-            s.set_value("", window, cx);
-            s.focus(window, cx);
-        });
-        self.reload(cx);
-        platform::configure_popup(window);
-        platform::mouse_mode(window, mouse, self.target);
-        if !mouse {
-            window.activate_window();
+        if !self.input.read(cx).value().is_empty() {
+            self.input.update(cx, |s, cx| s.set_value("", window, cx));
         }
+        self.first_page(cx);
         platform::configure_popup(window);
-        // GPUI applies its first-open placement in a task queued by activation; place again after it.
-        cx.spawn_in(window, async move |_, cx| {
-            let _ = cx.update(|window, _| platform::configure_popup(window));
-        })
-        .detach();
+        platform::show_popup(window);
+        self.input.update(cx, |s, cx| s.focus(window, cx));
+        // Avoid GPUI's deferred initial placement and activation if Windows
+        // already granted the popup foreground focus on ShowWindow.
+        if !Target::capture().is_app() {
+            window.activate_window();
+            cx.spawn_in(window, async move |_, cx| {
+                let _ = cx.update(|window, _| platform::configure_popup(window));
+            })
+            .detach();
+        }
     }
     /// Activates without letting GPUI's pending first placement move the popup.
     pub(super) fn activate(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -234,42 +222,89 @@ impl Popup {
             .detach();
         }
     }
+    fn first_page(&mut self, cx: &mut Context<Self>) {
+        self.clips.clear();
+        self.reload(cx);
+    }
+
     pub fn reload(&mut self, cx: &mut Context<Self>) {
         let scroll = (!matches!(self.view, View::List)).then(|| self.list.logical_scroll_top());
-        let result = self.store.borrow().list(&self.input.read(cx).value());
+        // Keep the loaded range when a preview closes or a background capture arrives.
+        let limit = self.clips.len().max(PAGE_SIZE);
+        self.next = None;
+        self.pending = false;
+        let result =
+            self.store
+                .borrow()
+                .page(&self.input.read(cx).value(), self.filter, None, limit);
+        self.clips.clear();
+        self.items.clear();
         match result {
-            Ok(clips) => {
-                self.clips = clips
-                    .into_iter()
-                    .filter(|c| matches(self.filter, c))
-                    .collect()
-            }
-            Err(error) => {
-                self.status = Some(Status::Error(error.to_string()));
-                return;
-            }
+            Ok(page) => self.append(page),
+            Err(error) => self.status = Some(Status::Error(error.to_string())),
         }
         self.selection
             .sync(&self.clips.iter().map(|c| c.id).collect::<Vec<_>>());
-        self.items.clear();
-        let mut section = "";
-        for (ix, clip) in self.clips.iter().enumerate() {
-            if clip.section() != section {
-                section = clip.section();
-                self.items.push(None);
-            }
-            self.items.push(Some(ix));
-        }
         self.list.reset(self.items.len());
         if let Some(scroll) = scroll {
             self.list.scroll_to(scroll);
         }
         cx.notify();
     }
+
+    fn append(&mut self, page: crate::store::Page) {
+        self.next = page.next;
+        let mut section = self.clips.last().map(Clip::section);
+        for clip in page.clips {
+            if section != Some(clip.section()) {
+                section = Some(clip.section());
+                self.items.push(None);
+            }
+            self.items.push(Some(self.clips.len()));
+            self.clips.push(clip);
+        }
+    }
+
+    // A GPUI list borrows its state during row layout. Splice only after layout.
+    pub(super) fn prefetch(&mut self, ix: usize, window: &Window, cx: &mut Context<Self>) {
+        if self.pending || self.next.is_none() || ix + 12 < self.items.len() {
+            return;
+        }
+        self.pending = true;
+        cx.defer_in(window, |this, _, cx| {
+            if this.pending {
+                this.load_more(cx);
+            }
+        });
+    }
+
+    fn load_more(&mut self, cx: &mut Context<Self>) {
+        self.pending = false;
+        let Some(cursor) = self.next else { return };
+        let result = self.store.borrow().page(
+            &self.input.read(cx).value(),
+            self.filter,
+            Some(cursor),
+            PAGE_SIZE,
+        );
+        match result {
+            Ok(page) => {
+                let old = self.items.len();
+                self.append(page);
+                self.list.splice(old..old, self.items.len() - old);
+            }
+            Err(error) => {
+                self.next = None;
+                self.status = Some(Status::Error(error.to_string()));
+            }
+        }
+        cx.notify();
+    }
+
     pub(super) fn set_filter(&mut self, filter: usize, cx: &mut Context<Self>) {
         self.filter = filter % FILTERS.len();
         self.selection = Default::default();
-        self.reload(cx);
+        self.first_page(cx);
     }
     pub(super) fn cycle_filter(
         &mut self,
@@ -425,6 +460,9 @@ impl Popup {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if key == "down" && self.clips.last().map(|c| c.id) == self.selection.focus {
+            self.load_more(cx);
+        }
         let empty = self.input.read(cx).value().is_empty();
         match key {
             "escape" => platform::hide_popup(window),
@@ -518,33 +556,5 @@ impl Popup {
             self.selected_command(command, window, cx);
             cx.stop_propagation();
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Clip, FILTERS, matches};
-    #[test]
-    fn file_clips_filter_under_files_and_all_image_sets_under_images() {
-        let mut images = Clip::text("C:/a.png\nC:/b.jpg".into(), "Explorer".into());
-        images.kind = "files".into();
-        images.file_count = 2;
-        let mut mixed = images.clone();
-        mixed.text = "C:/a.png\nC:/b.pdf".into();
-        let mut folder = images.clone();
-        folder.file_kinds = "fi".into();
-        let mut shot = Clip::text("1×1".into(), "Explorer".into());
-        shot.kind = "image".into();
-        let link = Clip::text("https://example.com".into(), "Chrome".into());
-        let at = |f| {
-            [&images, &mixed, &folder, &shot, &link]
-                .map(|c| matches(f, c))
-                .to_vec()
-        };
-        assert_eq!(at(2), [true, false, false, true, false]);
-        assert_eq!(at(4), [true, true, true, false, false]);
-        assert_eq!(at(1), [false, false, false, false, true]);
-        assert_eq!(at(3), [false, false, false, false, true]);
-        assert_eq!(FILTERS[4], "Files");
     }
 }

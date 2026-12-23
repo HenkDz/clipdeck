@@ -306,7 +306,6 @@ impl Popup {
                     } else {
                         self.target
                     };
-                    let mouse = self.mode.is_mouse() && !keep;
                     let delay = self.config.paste_delay_ms;
                     let copy = matches!(cmd, Command::Copy | Command::CopyFile(_));
                     if !copy && !keep {
@@ -324,7 +323,7 @@ impl Popup {
                         }
                         if !copy {
                             std::thread::sleep(std::time::Duration::from_millis(delay));
-                            match target.paste(mouse) {
+                            match target.paste() {
                                 Ok(()) => platform::paste_sent(
                                     clip.id,
                                     crate::store::content_hash(&clip.kind, &clip.payload),

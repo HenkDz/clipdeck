@@ -1,31 +1,28 @@
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Mode {
-    Mouse,
-    Keyboard,
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum OpenAction {
+    Search,
+    Activate,
+    Hide,
 }
-impl Mode {
-    pub fn opened(mouse: bool) -> Self {
-        if mouse { Self::Mouse } else { Self::Keyboard }
-    }
-    pub fn search(&mut self) {
-        *self = Self::Keyboard;
-    }
-    pub fn is_mouse(self) -> bool {
-        self == Self::Mouse
+
+impl OpenAction {
+    pub fn for_popup(from_tray: bool, visible: bool) -> Self {
+        match (from_tray, visible) {
+            (_, false) => Self::Search,
+            (true, true) => Self::Hide,
+            (false, true) => Self::Activate,
+        }
     }
 }
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::OpenAction;
     #[test]
-    fn tray_search_and_hotkey_transitions() {
-        let mut mode = Mode::opened(true);
-        assert!(mode.is_mouse());
-        mode.search();
-        assert!(!mode.is_mouse());
-        mode = Mode::opened(true);
-        assert!(mode.is_mouse());
-        mode = Mode::opened(false);
-        assert!(!mode.is_mouse());
+    fn tray_and_hotkey_open_focused_but_only_tray_toggles() {
+        assert_eq!(OpenAction::for_popup(true, false), OpenAction::Search);
+        assert_eq!(OpenAction::for_popup(false, false), OpenAction::Search);
+        assert_eq!(OpenAction::for_popup(true, true), OpenAction::Hide);
+        assert_eq!(OpenAction::for_popup(false, true), OpenAction::Activate);
     }
 }

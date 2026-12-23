@@ -8,8 +8,6 @@ use windows::Win32::{
 };
 
 static POPUP: AtomicUsize = AtomicUsize::new(0);
-static TARGET: AtomicUsize = AtomicUsize::new(0);
-static MOUSE: AtomicBool = AtomicBool::new(false);
 static KEEP: AtomicBool = AtomicBool::new(false);
 static PROC: AtomicIsize = AtomicIsize::new(0);
 
@@ -141,7 +139,6 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
     match msg {
         // GPUI's frameless resize inset otherwise leaves transparent strips around the client.
         WM_NCCALCSIZE => LRESULT(0),
-        WM_MOUSEACTIVATE if MOUSE.load(Ordering::SeqCst) => LRESULT(MA_NOACTIVATE as isize),
         WM_SHOWWINDOW => {
             super::outside_click::watch_visible(wp.0 != 0);
             original()
@@ -159,9 +156,8 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             if !foreground.is_invalid()
                 && dismiss_on_foreground(
                     keep(),
-                    MOUSE.load(Ordering::SeqCst),
                     super::Target::from_hwnd(foreground).is_app(),
-                    foreground.0 as usize == TARGET.load(Ordering::SeqCst),
+                    super::foreground::is_taskbar(foreground),
                 )
             {
                 unsafe {
@@ -201,13 +197,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 unsafe {
                     let _ = SetWindowPos(
                         h,
-                        Some(
-                            if KEEP.load(Ordering::SeqCst) || MOUSE.load(Ordering::SeqCst) {
-                                HWND_TOPMOST
-                            } else {
-                                HWND_NOTOPMOST
-                            },
-                        ),
+                        Some(if keep() { HWND_TOPMOST } else { HWND_NOTOPMOST }),
                         r.left,
                         r.top,
                         r.right - r.left,
@@ -257,32 +247,24 @@ pub(super) fn place(h: HWND, rect: RECT) {
     }
 }
 
-pub fn mouse_mode(window: &gpui::Window, mouse: bool, target: super::Target) {
+pub fn show_popup(window: &gpui::Window) {
     let Some(h) = hwnd(window) else { return };
-    TARGET.store(target.raw(), Ordering::SeqCst);
-    MOUSE.store(mouse, Ordering::SeqCst);
     unsafe {
         subclass(h);
         let style = GetWindowLongPtrW(h, GWL_EXSTYLE);
-        SetWindowLongPtrW(
-            h,
-            GWL_EXSTYLE,
-            if mouse {
-                style | WS_EX_NOACTIVATE.0 as isize
-            } else {
-                style & !(WS_EX_NOACTIVATE.0 as isize)
-            },
-        );
-        let _ = ShowWindow(h, if mouse { SW_SHOWNOACTIVATE } else { SW_SHOW });
-        if mouse && !target.restore() {
-            eprintln!("Windows refused the tray paste target's foreground restore");
-        }
+        SetWindowLongPtrW(h, GWL_EXSTYLE, style & !(WS_EX_NOACTIVATE.0 as isize));
+        let _ = ShowWindow(h, SW_SHOW);
     }
+}
+
+pub fn popup_visible() -> bool {
+    let h = HWND(POPUP.load(Ordering::SeqCst) as *mut _);
+    !h.is_invalid() && unsafe { IsWindowVisible(h).as_bool() }
 }
 
 pub(super) fn foreground_changed() {
     let h = HWND(POPUP.load(Ordering::SeqCst) as *mut _);
-    if !h.is_invalid() {
+    if popup_visible() && !keep() {
         unsafe {
             // Recheck on the popup thread after any pending row activation has finished.
             let _ = PostMessageW(Some(h), WM_FOREGROUND_CHANGED, WPARAM(0), LPARAM(0));
@@ -295,8 +277,10 @@ pub(super) fn dismissible_popup() -> Option<HWND> {
     (!keep() && !h.is_invalid() && unsafe { IsWindowVisible(h).as_bool() }).then_some(h)
 }
 
-fn dismiss_on_foreground(keep: bool, mouse: bool, own_window: bool, paste_target: bool) -> bool {
-    !keep && !own_window && !(mouse && paste_target)
+// The shell can activate on button-down, before the icon's button-up toggle.
+// Outside-click hit testing handles taskbar clicks away from our own icon.
+fn dismiss_on_foreground(keep: bool, own_window: bool, taskbar: bool) -> bool {
+    !keep && !own_window && !taskbar
 }
 
 pub fn visible(window: &gpui::Window) -> bool {
@@ -401,17 +385,12 @@ mod tests {
     }
 
     #[test]
-    fn outside_focus_dismisses_after_selection_but_keeps_tray_target_and_dialogs() {
-        assert!(!dismiss_on_foreground(false, true, false, true));
-        assert!(dismiss_on_foreground(false, false, false, true));
-        for mouse in [false, true] {
-            // Other apps, taskbar and desktop are all outside the popup.
-            assert!(dismiss_on_foreground(false, mouse, false, false));
-            for target in [false, true] {
-                assert!(!dismiss_on_foreground(true, mouse, false, target));
-                assert!(!dismiss_on_foreground(false, mouse, true, target));
-            }
-        }
+    fn outside_focus_dismisses_unless_kept_or_own_dialog() {
+        assert!(dismiss_on_foreground(false, false, false));
+        assert!(!dismiss_on_foreground(false, false, true));
+        assert!(!dismiss_on_foreground(false, true, false));
+        assert!(!dismiss_on_foreground(true, false, false));
+        assert!(!dismiss_on_foreground(true, true, false));
     }
     #[test]
     fn resize_edges_and_corners() {

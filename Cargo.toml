@@ -1,6 +1,6 @@
 [package]
 name = "clipdeck"
-version = "0.1.12"
+version = "0.1.13"
 edition = "2024"
 rust-version = "1.99"
 
@@ -12,7 +12,7 @@ gpui-windows = { package = "gpui-pre-windows", version = "=0.3.11" }
 global-hotkey = "0.7"
 async-channel = "2"
 raw-window-handle = "0.6"
-rusqlite = { version = "0.38", features = ["bundled"] }
+rusqlite = { version = "0.38", features = ["bundled", "functions"] }
 tray-icon = "0.21"
 toml = "1.1"
 dirs = "6"

@@ -8,20 +8,21 @@ use windows::Win32::{
 // Last foreground window that can receive a paste: not Clipdeck, the taskbar, or the desktop.
 static LAST: AtomicUsize = AtomicUsize::new(0);
 
-const SHELL_CLASSES: [&str; 6] = [
+const TASKBAR_CLASSES: [&str; 4] = [
     "Shell_TrayWnd",
     "Shell_SecondaryTrayWnd",
     "NotifyIconOverflowWindow",
     "TopLevelWindowForOverflowXamlIsland",
-    "Progman",
-    "WorkerW",
 ];
 
 fn remember(hwnd: HWND) {
     if hwnd.is_invalid() {
         return;
     }
-    super::frame::foreground_changed();
+    // Do not queue a delayed dismissal for a click in the notification area.
+    if !is_taskbar(hwnd) {
+        super::frame::foreground_changed();
+    }
     let target = Target::from_hwnd(hwnd);
     if target.is_app() {
         return;
@@ -32,10 +33,18 @@ fn remember(hwnd: HWND) {
 }
 
 pub(super) fn is_shell(hwnd: HWND) -> bool {
+    is_shell_class(hwnd, &["Progman", "WorkerW"]) || is_taskbar(hwnd)
+}
+
+pub(super) fn is_taskbar(hwnd: HWND) -> bool {
+    is_shell_class(hwnd, &TASKBAR_CLASSES)
+}
+
+fn is_shell_class(hwnd: HWND, names: &[&str]) -> bool {
     let mut class = [0u16; 64];
     let len = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
     let class = String::from_utf16_lossy(&class[..len]);
-    SHELL_CLASSES.contains(&class.as_str())
+    names.contains(&class.as_str())
 }
 
 unsafe extern "system" fn on_foreground(

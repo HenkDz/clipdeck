@@ -50,8 +50,6 @@ impl Popup {
                 if event.button != MouseButton::Left {
                     return;
                 }
-                this.mode.search();
-                crate::platform::mouse_mode(window, false, this.target);
                 this.activate(window, cx);
                 this.input.update(cx, |s, cx| s.focus(window, cx));
             }))
@@ -197,7 +195,10 @@ impl Popup {
             div()
                 .w_full()
                 .px(S1)
-                .child(entity.update(cx, |this, cx| this.row(ix, window, cx)))
+                .child(entity.update(cx, |this, cx| {
+                    this.prefetch(ix, window, cx);
+                    this.row(ix, window, cx)
+                }))
                 .into_any_element()
         })
         .flex_1()

@@ -109,6 +109,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = update_sender.send_blocking(platform::Event::Open(platform::last_app()));
                 let _ = update_sender.send_blocking(platform::Event::ShowUpdates);
             }
+            // Allocate the hidden native window and renderer before the first tray click.
+            let _ =
+                update_sender.send_blocking(platform::Event::PreparePopup(platform::last_app()));
             ui::sync_theme(None, cx);
             let store = Rc::new(RefCell::new(store));
             cx.spawn(async move |cx| {
@@ -171,7 +174,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     Ok(None) => {}
                                     Err(error) => eprintln!("Store capture: {error}"),
                                 }
-                                if let Some(view) = &view {
+                                if let Some(view) = &view
+                                    && platform::popup_visible()
+                                {
                                     view.update(cx, |v, cx| v.reload(cx));
                                 }
                             }
@@ -198,7 +203,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             if let Err(error) = store.borrow_mut().mark_pasted(id, &hash, plain) {
                                 eprintln!("Store paste: {error}");
                             }
-                            if let Some(view) = &view {
+                            if let Some(view) = &view
+                                && platform::popup_visible()
+                            {
                                 view.update(cx, |v, cx| v.reload(cx));
                             }
                         }
@@ -206,7 +213,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             if let Err(error) = store.borrow_mut().mark_pasted_many(&clips, plain) {
                                 eprintln!("Store paste: {error}");
                             }
-                            if let Some(view) = &view {
+                            if let Some(view) = &view
+                                && platform::popup_visible()
+                            {
                                 view.update(cx, |v, cx| v.reload(cx));
                             }
                         }
@@ -222,7 +231,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         platform::Event::ImageLocationChanged => {
-                            if let Some(view) = &view {
+                            if let Some(view) = &view
+                                && platform::popup_visible()
+                            {
                                 view.update(cx, |v, cx| v.reload(cx));
                             }
                         }
@@ -247,7 +258,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         platform::Event::Error(error) => eprintln!("{error}"),
-                        platform::Event::Open(target) | platform::Event::TrayOpen(target) => {
+                        platform::Event::Open(target)
+                        | platform::Event::TrayOpen(target)
+                        | platform::Event::PreparePopup(target) => {
+                            let prepare = matches!(event, platform::Event::PreparePopup(_));
+                            if prepare && popup.is_some() {
+                                return;
+                            }
                             let mouse = matches!(event, platform::Event::TrayOpen(_));
                             if let (Some(handle), Some(view)) = (popup, view.as_ref()) {
                                 let _ = handle.update(cx, |_, window, cx| {
@@ -300,7 +317,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                         )
                                     });
                                     view = Some(entity.clone());
-                                    entity.update(cx, |v, cx| v.reopen(target, mouse, window, cx));
+                                    if !prepare {
+                                        entity.update(cx, |v, cx| {
+                                            v.reopen(target, mouse, window, cx)
+                                        });
+                                    }
                                     cx.new(|cx| gpui_component::Root::new(entity, window, cx))
                                 },
                             ) {

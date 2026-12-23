@@ -488,4 +488,89 @@ mod cases {
         }
         std::fs::remove_file(path).unwrap();
     }
+
+    #[test]
+    fn paged_filters_match_whole_history_including_legacy_files() {
+        let mut s = store(30);
+        for (i, (kind, text, codes)) in [
+            ("files", "C:/a.png\nC:/b.jpg", ""),
+            ("files", "C:/a.png\nC:/b.pdf", ""),
+            ("files", "C:/folder.jpg\nC:/b.jpg", "fi"),
+            ("image", "shot", ""),
+            ("link", "https://example.com", ""),
+            ("email", "a@example.com", ""),
+            ("text", "Été 10%_\\abc", ""),
+            ("files", "one\ntwo", "ii"),
+            ("text", "another", ""),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut c = clip(text);
+            c.kind = kind.into();
+            c.file_kinds = codes.into();
+            let id = s.record(&c, false, false).unwrap().unwrap();
+            if i % 3 == 0 {
+                s.db.execute("UPDATE clips SET pinned=1 WHERE id=?1", [id])
+                    .unwrap();
+            }
+        }
+        let all = s.list("").unwrap();
+        for fts in [true, false] {
+            s.fts = fts;
+            for q in ["", "a", "ÉTÉ", "example", "%", "_", "\\", "missing", "jpg"] {
+                for f in 0..6 {
+                    let want = all
+                        .iter()
+                        .filter(|c| c.text.to_lowercase().contains(&q.to_lowercase()))
+                        .filter(|c| match f {
+                            1 => c.kind == "link",
+                            2 => {
+                                c.kind == "image"
+                                    || (c.kind == "files"
+                                        && c.file_count > 0
+                                        && c.file_kinds()
+                                            .iter()
+                                            .all(|k| *k == crate::files::Kind::Image))
+                            }
+                            3 => c.is_text(),
+                            4 => c.kind == "files",
+                            5 => c.pinned,
+                            _ => true,
+                        })
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    let mut got = vec![];
+                    let mut cursor = None;
+                    loop {
+                        let page = s.page(q, f, cursor, 2).unwrap();
+                        assert!(page.clips.len() <= 2);
+                        got.extend(page.clips);
+                        assert!(got.len() <= want.len());
+                        cursor = page.next;
+                        if cursor.is_none() {
+                            break;
+                        }
+                        assert!(got.len() < want.len());
+                    }
+                    assert_eq!(got, want, "filter {f}, query {q}, fts {fts}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn empty_search_skips_fts_and_continuation_ignores_newer_rows() {
+        let mut s = store(10);
+        for text in ["first", "second", "third"] {
+            s.record(&clip(text), false, false).unwrap();
+        }
+        let first = s.page("", 0, None, 2).unwrap();
+        s.record(&clip("new"), false, false).unwrap();
+        s.db.execute_batch("DROP TABLE clips_fts").unwrap();
+        let rest = s.page("", 0, first.next, 2).unwrap();
+        assert_eq!(rest.clips.len(), 1);
+        assert_eq!(rest.clips[0].text, "first");
+        assert!(rest.next.is_none());
+    }
 }

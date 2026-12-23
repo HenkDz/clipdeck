@@ -7,6 +7,18 @@ use rusqlite::{Connection, Result, params};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cursor {
+    pinned: bool,
+    rank: i64,
+    id: i64,
+}
+
+pub struct Page {
+    pub clips: Vec<Clip>,
+    pub next: Option<Cursor>,
+}
+
 pub struct Store {
     db: Connection,
     limit: usize,
@@ -83,7 +95,6 @@ pub fn migrate(db: &mut Connection) -> Result<bool> {
             tx.execute_batch("ALTER TABLE clips_v2 RENAME TO clips;
                 CREATE TABLE IF NOT EXISTS formats(clip_id INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
                 name TEXT NOT NULL,data BLOB NOT NULL, PRIMARY KEY(clip_id,name));
-                CREATE INDEX clips_order ON clips(pinned DESC,rank DESC);
                 PRAGMA user_version=2;")?;
         }
         if version < 3 {
@@ -107,6 +118,7 @@ pub fn migrate(db: &mut Connection) -> Result<bool> {
                 PRAGMA user_version=5;",
             )?;
         }
+        tx.execute_batch("CREATE INDEX IF NOT EXISTS clips_order ON clips(pinned DESC,rank DESC)")?;
         let had_fts: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='clips_fts')",
             [],
@@ -138,6 +150,30 @@ impl Store {
         db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL;")?;
         db.busy_timeout(std::time::Duration::from_secs(2))?;
         let fts = migrate(&mut db)?;
+        // Legacy file clips may have no kind codes. Use the same extension fallback
+        // as Clip::file_kinds, while respecting explicit folder and file codes.
+        use rusqlite::functions::FunctionFlags;
+        db.create_scalar_function(
+            "all_images",
+            2,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                let paths = ctx
+                    .get_raw(0)
+                    .as_str()
+                    .map_err(|e| rusqlite::Error::UserFunctionError(e.into()))?
+                    .lines()
+                    .collect::<Vec<_>>();
+                let codes = ctx
+                    .get_raw(1)
+                    .as_str()
+                    .map_err(|e| rusqlite::Error::UserFunctionError(e.into()))?;
+                Ok(!paths.is_empty()
+                    && crate::files::kinds(&paths, codes)
+                        .iter()
+                        .all(|k| *k == crate::files::Kind::Image))
+            },
+        )?;
         let mut store = Self {
             db,
             limit,
@@ -148,48 +184,107 @@ impl Store {
         store.retain()?;
         Ok(store)
     }
+    #[cfg(test)]
     pub fn list(&self, query: &str) -> Result<Vec<Clip>> {
+        Ok(self.page(query, 0, None, i64::MAX as usize - 1)?.clips)
+    }
+
+    /// Continue strictly after the last visible row, even across the pinned boundary.
+    pub fn page(
+        &self,
+        query: &str,
+        filter: usize,
+        after: Option<Cursor>,
+        limit: usize,
+    ) -> Result<Page> {
+        let mut sql = String::from(
+            "SELECT id,kind,CASE WHEN kind='files' THEN text ELSE substr(text,1,512) END,
+             X'',thumbnail,source,created,updated,pinned,
+             CASE WHEN kind='files' AND text<>'' THEN length(text)-length(replace(text,char(10),''))+1 ELSE 0 END,
+             copies,file_path,screenshot_title,source_exe,pastes,plain_pastes,file_kinds,rank
+             FROM clips");
         let q = query.to_lowercase();
-        // LIKE preserves literal substring behavior, including punctuation and short queries.
-        let pattern = format!(
-            "%{}%",
-            q.replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        );
-        let sql = if self.fts && !q.contains(['%', '_', '\\']) {
-            "SELECT id,kind,CASE WHEN kind='files' THEN text ELSE substr(text,1,512) END,X'',thumbnail,source,created,updated,pinned,CASE WHEN kind='files' AND text<>'' THEN length(text)-length(replace(text,char(10),''))+1 ELSE 0 END,copies,file_path,screenshot_title,source_exe,pastes,plain_pastes,file_kinds FROM clips WHERE id IN (SELECT rowid FROM clips_fts WHERE search LIKE ?1) ORDER BY pinned DESC,rank DESC"
-        } else if self.fts {
-            "SELECT id,kind,CASE WHEN kind='files' THEN text ELSE substr(text,1,512) END,X'',thumbnail,source,created,updated,pinned,CASE WHEN kind='files' AND text<>'' THEN length(text)-length(replace(text,char(10),''))+1 ELSE 0 END,copies,file_path,screenshot_title,source_exe,pastes,plain_pastes,file_kinds FROM clips WHERE id IN (SELECT rowid FROM clips_fts WHERE search LIKE ?1 ESCAPE '\\') ORDER BY pinned DESC,rank DESC"
-        } else {
-            "SELECT id,kind,CASE WHEN kind='files' THEN text ELSE substr(text,1,512) END,X'',thumbnail,source,created,updated,pinned,CASE WHEN kind='files' AND text<>'' THEN length(text)-length(replace(text,char(10),''))+1 ELSE 0 END,copies,file_path,screenshot_title,source_exe,pastes,plain_pastes,file_kinds FROM clips WHERE search LIKE ?1 ESCAPE '\\' ORDER BY pinned DESC,rank DESC"
-        };
-        self.db
-            .prepare(sql)?
-            .query_map([pattern], |r| {
-                Ok(Clip {
-                    copies: r.get(10)?,
-                    pastes: r.get(14)?,
-                    plain_pastes: r.get(15)?,
-                    file_kinds: r.get(16)?,
-                    file_path: r.get(11)?,
-                    screenshot_title: r.get(12)?,
-                    source_exe: r.get(13)?,
-                    sequence: 0,
-                    id: r.get(0)?,
-                    kind: r.get(1)?,
-                    text: r.get(2)?,
-                    payload: r.get(3)?,
-                    thumbnail: r.get(4)?,
-                    source: r.get(5)?,
-                    created: r.get(6)?,
-                    updated: r.get(7)?,
-                    pinned: r.get(8)?,
-                    formats: vec![],
-                    file_count: r.get::<_, i64>(9)? as usize,
-                })
-            })?
-            .collect()
+        let pattern = (!q.is_empty()).then(|| {
+            format!(
+                "%{}%",
+                q.replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            )
+        });
+        // FTS is fast for rare matches. For common terms, collecting every
+        // matching rowid and sorting them costs more than scanning in display order.
+        let use_fts = self.fts && q.chars().count() >= 3 && !q.contains(['%', '_', '\\'])
+            && !self.db.prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM clips_fts WHERE search LIKE ?1 LIMIT 1 OFFSET 512)"
+            )?.query_row([&pattern], |r| r.get::<_,bool>(0))?;
+        if !use_fts {
+            // Otherwise SQLite can pick UNIQUE(kind,hash) and sort every matching clip.
+            sql.push_str(" INDEXED BY clips_order");
+        }
+        sql.push_str(" WHERE ");
+        sql.push_str(match filter {
+            1 => "kind='link'",
+            2 => "(kind='image' OR (kind='files' AND all_images(text,file_kinds)))",
+            3 => "kind IN ('text','link','email')",
+            4 => "kind='files'",
+            5 => "pinned=1",
+            _ => "1",
+        });
+        if use_fts {
+            sql.push_str(" AND id IN (SELECT rowid FROM clips_fts WHERE search LIKE ?1)");
+        } else if pattern.is_some() {
+            sql.push_str(" AND search LIKE ?1 ESCAPE '\\'");
+        }
+        // The existing clips_order index uses ascending rowid for tied ranks.
+        if after.is_some() {
+            sql.push_str(" AND (pinned,rank) <= (?2,?3) AND ((pinned,rank) < (?2,?3) OR id > ?4)");
+        }
+        // Numbered slots allow the optional predicates to share a single binding list.
+        sql.push_str(" ORDER BY pinned DESC,rank DESC,id ASC LIMIT ?5");
+        let mut stmt = self.db.prepare_cached(&sql)?;
+        let mut rows = stmt.query(params![
+            pattern,
+            after.map(|c| c.pinned),
+            after.map(|c| c.rank),
+            after.map(|c| c.id),
+            i64::try_from(limit.saturating_add(1)).unwrap_or(i64::MAX)
+        ])?;
+        let mut clips = Vec::new();
+        let mut last = None;
+        while let Some(r) = rows.next()? {
+            if clips.len() == limit {
+                return Ok(Page { clips, next: last });
+            }
+            let clip = Clip {
+                copies: r.get(10)?,
+                pastes: r.get(14)?,
+                plain_pastes: r.get(15)?,
+                file_kinds: r.get(16)?,
+                file_path: r.get(11)?,
+                screenshot_title: r.get(12)?,
+                source_exe: r.get(13)?,
+                sequence: 0,
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                text: r.get(2)?,
+                payload: r.get(3)?,
+                thumbnail: r.get(4)?,
+                source: r.get(5)?,
+                created: r.get(6)?,
+                updated: r.get(7)?,
+                pinned: r.get(8)?,
+                formats: vec![],
+                file_count: r.get::<_, i64>(9)? as usize,
+            };
+            last = Some(Cursor {
+                pinned: clip.pinned,
+                rank: r.get(17)?,
+                id: clip.id,
+            });
+            clips.push(clip);
+        }
+        Ok(Page { clips, next: None })
     }
     pub fn hydrate(&self, clip: &mut Clip) -> Result<()> {
         (clip.text, clip.payload) = self.db.query_row(

@@ -2,8 +2,8 @@ pub mod drag;
 mod frame;
 pub mod preview;
 pub use frame::{
-    Geometry, keep, mouse_mode, native_border, rect, save_bounds, set_geometry, set_keep, set_rect,
-    visible,
+    Geometry, keep, native_border, popup_visible, rect, save_bounds, set_geometry, set_keep,
+    set_rect, show_popup, visible,
 };
 mod batch;
 mod capture;
@@ -57,6 +57,7 @@ pub enum Event {
     },
     Open(Target),
     TrayOpen(Target),
+    PreparePopup(Target),
     Pause,
     Quit,
     Settings,
