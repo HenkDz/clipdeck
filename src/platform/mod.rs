@@ -31,6 +31,7 @@ pub use instance::Instance;
 pub use tray::open_external;
 
 pub enum Event {
+    SequencePaste(Target),
     Update(crate::update::Action),
     UpdateState(crate::update::State),
     TrayCheckUpdates,

@@ -252,3 +252,7 @@ Open a screenshot and choose Edit. Drag on the image to crop, blur, highlight, d
 ### Smart search and collections
 
 Combine app:chrome, type:image, today, pinned:yes or size:>1mb with a search phrase. Put a phrase in double quotes to match it literally. Open Collections from the menu or press Ctrl+Shift+K. Create a named color collection, add or remove selected clips, and use Alt+1 through Alt+9 for the first nine collections. Search with collection:"Work notes". Collections follow your existing history retention settings. Pin clips you want to keep.
+
+### Sequential paste
+
+Select clips with Ctrl+click or Shift+click and open Sequential paste from the menu or with Ctrl+Shift+Q. Arrange them and press Start. In the destination app, press and release Ctrl+Alt+V once per item. You can switch fields or apps between presses. Reopen Sequential paste to review or stop the queue. The temporary shortcut is released when the queue finishes. The queue is local to this session and follows history retention.

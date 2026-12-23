@@ -151,6 +151,7 @@ impl Popup {
         let column = div().flex_1().min_h_0().flex().flex_col();
         match &self.view {
             View::List => div().into_any_element(),
+            View::Sequence => self.sequence_panel(cx),
             View::Collections(panel) => self.group_panel(panel, cx),
             View::Settings(_) => self.settings_view(cx),
             View::Text { id, text } => {

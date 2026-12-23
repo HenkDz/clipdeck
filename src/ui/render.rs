@@ -325,6 +325,21 @@ impl Render for Popup {
                 },
             ))
             .child(content)
+            .children(
+                self.sequence
+                    .summary()
+                    .filter(|_| matches!(self.view, View::List))
+                    .map(|message| {
+                        status_line(IconName::ClipboardPaste, message, p.secondary, p)
+                            .id("manage-queue")
+                            .role(Role::Button)
+                            .aria_label("Manage sequential paste")
+                            .cursor_pointer()
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.open_sequence(window, cx)),
+                            )
+                    }),
+            )
             .children(paused.then(|| {
                 status_line(
                     IconName::Pause,

@@ -127,6 +127,16 @@ pub(super) fn build(
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
+    let queue = view.clone();
+    menu = menu.item(entry(
+        "Sequential paste…",
+        IconName::ClipboardPaste,
+        Some("Ctrl+Shift+Q"),
+        Tone::Normal,
+        move |window, cx| {
+            let _ = queue.update(cx, |this, cx| this.open_sequence(window, cx));
+        },
+    ));
     let group_view = view.clone();
     menu = menu.item(entry(
         "Collections…",
@@ -359,7 +369,17 @@ pub(super) fn header(
     let keep_view = view.clone();
     let settings_view = view.clone();
     let groups = view.clone();
+    let queue = view.clone();
     menu.min_w(px(232.))
+        .item(entry(
+            "Sequential paste…",
+            IconName::ClipboardPaste,
+            Some("Ctrl+Shift+Q"),
+            Tone::Normal,
+            move |window, cx| {
+                let _ = queue.update(cx, |this, cx| this.open_sequence(window, cx));
+            },
+        ))
         .item(entry(
             "Collections…",
             IconName::FolderOpen,

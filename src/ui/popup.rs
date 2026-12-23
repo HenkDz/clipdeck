@@ -22,6 +22,7 @@ pub type SetHotkey = Rc<dyn Fn(&str) -> Result<(), String>>;
 
 /// App-wide state the popup reads or changes.
 pub struct Hooks {
+    pub toggle_sequence: Rc<dyn Fn(bool) -> Result<(), String>>,
     pub paused: Arc<AtomicBool>,
     pub set_hotkey: SetHotkey,
     pub updates: crate::update::Shared,
@@ -53,6 +54,7 @@ pub(super) enum View {
         rows: Vec<(&'static str, String)>,
     },
     Settings(super::settings::Settings),
+    Sequence,
     Collections(super::collections::Panel),
 }
 
@@ -88,6 +90,8 @@ pub(super) struct Menu {
 }
 
 pub struct Popup {
+    pub(super) toggle_sequence: Rc<dyn Fn(bool) -> Result<(), String>>,
+    pub(super) sequence: super::sequence::Queue,
     pub(super) viewer: super::viewer::Viewer,
     pub(super) view: View,
     pub(super) history: Vec<View>,
@@ -158,6 +162,8 @@ impl Popup {
             menu: None,
             paused: hooks.paused,
             set_hotkey: hooks.set_hotkey,
+            toggle_sequence: hooks.toggle_sequence,
+            sequence: Default::default(),
             updates: hooks.updates,
             update_action: hooks.update_action,
             press: None,
@@ -196,6 +202,7 @@ impl Popup {
         }
         self.view = View::List;
         self.viewer = Default::default();
+        self.sequence.discard_draft();
         self.history.clear();
         self.menu = None;
         if !self.input.read(cx).value().is_empty() {
@@ -362,6 +369,9 @@ impl Popup {
             cx.notify();
             return;
         }
+        if matches!(self.view, View::Sequence) {
+            self.sequence.discard_draft();
+        }
         self.view.back(&mut self.history);
         if image {
             self.viewer = Default::default();
@@ -459,6 +469,17 @@ impl Popup {
                     _ => false,
                 }
             }
+            View::Sequence => match key {
+                "escape" => {
+                    self.back(window, cx);
+                    true
+                }
+                "enter" if !event.is_held => {
+                    self.start_sequence(window, cx);
+                    true
+                }
+                _ => false,
+            },
             View::Collections(_) => match key {
                 "escape" => {
                     self.back(window, cx);
@@ -530,6 +551,7 @@ impl Popup {
                 self.set_filter(key.parse::<usize>().unwrap() - 1, cx)
             }
             "d" if mods.control && !mods.alt && !mods.shift => self.toggle_density(cx),
+            "q" if mods.control && mods.shift => self.open_sequence(window, cx),
             "k" if mods.control && mods.shift => self.collections(None, window, cx),
             "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" if mods.alt && !mods.control => {
                 let groups = self.store.borrow().groups().unwrap_or_default();
@@ -611,6 +633,7 @@ impl Popup {
             ],
             View::Edit { .. } => &[("Ctrl+S", "save"), ("Esc", "cancel")],
             View::Details { .. } => &[("Esc", "back")],
+            View::Sequence => &[("Ctrl+Alt+V", "paste next"), ("Esc", "back")],
             View::Collections(_) => &[("Enter", "save"), ("Esc", "back")],
             View::Settings(s) if s.recording => &[("Esc", "cancel recording")],
             View::Settings(_) => &[("Esc", "back")],

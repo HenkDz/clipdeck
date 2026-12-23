@@ -17,4 +17,5 @@ pub use theme::sync_theme;
 mod collections;
 mod markup;
 mod pixels;
+mod sequence;
 mod viewer;

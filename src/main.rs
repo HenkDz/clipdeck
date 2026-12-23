@@ -73,12 +73,40 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     manager.register(current)?;
     // Settings changes the shortcut live: swap registrations, keeping the old one on failure.
     let hotkeys = Rc::new(RefCell::new((manager, current)));
+    let sequence_key: global_hotkey::hotkey::HotKey = "Ctrl+Alt+V".parse()?;
+    let seq_keys = hotkeys.clone();
+    let seq_down = Arc::new(AtomicBool::new(false));
+    let down = seq_down.clone();
+    let registered = Arc::new(AtomicBool::new(false));
+    let enabled = registered.clone();
+    let toggle_sequence = Rc::new(move |on: bool| -> Result<(), String> {
+        let keys = seq_keys.borrow();
+        if on {
+            if sequence_key == keys.1 {
+                return Err(
+                    "Change the Clipdeck shortcut first. Sequential paste uses Ctrl+Alt+V.".into(),
+                );
+            }
+            keys.0
+                .register(sequence_key)
+                .map_err(|e| format!("Ctrl+Alt+V unavailable: {e}"))?;
+        } else {
+            keys.0.unregister(sequence_key).map_err(|e| e.to_string())?;
+        }
+        down.store(false, Ordering::Release);
+        enabled.store(on, Ordering::Release);
+        Ok(())
+    });
+    let locked = registered.clone();
     let set_hotkey: ui::SetHotkey = Rc::new(move |text: &str| {
         let new: global_hotkey::hotkey::HotKey = text.parse().map_err(|e| format!("{e}"))?;
         let mut keys = hotkeys.borrow_mut();
         let (manager, old) = &mut *keys;
         if new == *old {
             return Ok(());
+        }
+        if new == sequence_key && locked.load(Ordering::Acquire) {
+            return Err("Stop sequential paste before assigning Ctrl+Alt+V".into());
         }
         manager.unregister(*old).map_err(|e| e.to_string())?;
         if let Err(error) = manager.register(new) {
@@ -92,7 +120,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let source_sender = sender.clone();
     let settings_sender = sender.clone();
     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
-        if opens_popup(event.state, &hotkey_down) {
+        if event.id == sequence_key.id() && registered.load(Ordering::Acquire) {
+            if opens_popup(event.state, &seq_down) {
+                let _ = sender
+                    .send_blocking(platform::Event::SequencePaste(platform::Target::capture()));
+            }
+        } else if opens_popup(event.state, &hotkey_down) {
             let _ = sender.send_blocking(platform::Event::Open(platform::Target::capture()));
         }
     }));
@@ -121,6 +154,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 let mut view: Option<Entity<ui::Popup>> = None;
                 while let Ok(event) = receiver.recv().await {
                     cx.update(|cx| match event {
+                        platform::Event::SequencePaste(target) => {
+                            if let Some(view) = &view {
+                                view.update(cx, |this, cx| this.paste_next(target, cx));
+                            }
+                        }
                         platform::Event::Update(action) => {
                             if matches!(action, update::Action::Install)
                                 && let Some(handle) = popup
@@ -310,6 +348,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                             ui::Hooks {
                                                 paused: paused.clone(),
                                                 set_hotkey: set_hotkey.clone(),
+                                                toggle_sequence: toggle_sequence.clone(),
                                                 updates: updates.state.clone(),
                                                 update_action: {
                                                     let sender = update_sender.clone();

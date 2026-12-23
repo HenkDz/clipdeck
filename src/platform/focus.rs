@@ -54,7 +54,16 @@ impl Target {
         }
     }
 
+    pub fn is_current(self) -> bool {
+        self.0 != 0 && self.0 == Self::capture().0 && !self.is_app()
+    }
     pub fn paste(self) -> Result<()> {
+        self.send_paste(None)
+    }
+    pub fn paste_current(self, sequence: u32) -> Result<()> {
+        self.send_paste(Some(sequence))
+    }
+    fn send_paste(self, sequence: Option<u32>) -> Result<()> {
         unsafe {
             let hwnd = HWND(self.0 as *mut _);
             if !IsWindow(Some(hwnd)).as_bool() {
@@ -64,7 +73,11 @@ impl Target {
                 ));
             }
             // The hotkey/Enter is user input; direct foreground activation is attempted first.
-            let restored = self.restore();
+            let restored = if sequence.is_some() {
+                self.is_current()
+            } else {
+                self.restore()
+            };
             if !restored || GetForegroundWindow() != hwnd {
                 return Err(windows::core::Error::new(
                     windows::core::HRESULT(0x80004005u32 as i32),
@@ -82,6 +95,14 @@ impl Target {
                     break;
                 }
                 thread::sleep(Duration::from_millis(10));
+            }
+            if sequence.is_some_and(|n| {
+                windows::Win32::System::DataExchange::GetClipboardSequenceNumber() != n
+            }) {
+                return Err(windows::core::Error::new(
+                    E_FAIL,
+                    "Clipboard changed during sequential paste",
+                ));
             }
             if !keys_up() || GetForegroundWindow() != hwnd {
                 return Err(windows::core::Error::new(

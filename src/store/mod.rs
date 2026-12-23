@@ -428,3 +428,10 @@ impl Store {
         tx.commit()
     }
 }
+
+impl Store {
+    pub fn clip_hash(&self, id: i64) -> Result<Vec<u8>> {
+        self.db
+            .query_row("SELECT hash FROM clips WHERE id=?1", [id], |row| row.get(0))
+    }
+}
