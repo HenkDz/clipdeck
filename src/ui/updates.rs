@@ -23,7 +23,7 @@ impl Popup {
             ),
             State::Available(release) => (
                 format!("Clipdeck {} is available", release.manifest.version),
-                Some(("Download update", Action::Download)),
+                Some(("Update and restart", Action::Quick)),
             ),
             State::Downloading(done, total) => (
                 format!(

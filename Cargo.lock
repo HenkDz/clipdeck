@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "clipdeck"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "async-channel",
  "dirs",
@@ -653,6 +653,7 @@ dependencies = [
  "raw-window-handle",
  "rusqlite",
  "sha2",
+ "tiny-skia",
  "toml 1.1.8+spec-1.1.0",
  "tray-icon",
  "windows 0.61.3",

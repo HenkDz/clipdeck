@@ -2,8 +2,8 @@ pub mod drag;
 mod frame;
 pub mod preview;
 pub use frame::{
-    Geometry, keep, native_border, popup_visible, rect, save_bounds, set_geometry, set_keep,
-    set_rect, show_popup, visible,
+    Geometry, keep, native_border, popup_visible, preview_dialog, rect, save_bounds, set_geometry,
+    set_keep, set_rect, show_popup, visible,
 };
 mod batch;
 mod capture;
@@ -34,7 +34,7 @@ pub enum Event {
     SequencePaste(Target),
     Update(crate::update::Action),
     UpdateState(crate::update::State),
-    TrayCheckUpdates,
+    TrayQuickUpdate,
     PasteSent {
         id: i64,
         hash: Vec<u8>,

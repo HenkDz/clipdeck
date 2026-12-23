@@ -160,7 +160,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             }
                         }
                         platform::Event::Update(action) => {
-                            if matches!(action, update::Action::Install)
+                            if matches!(action, update::Action::Install | update::Action::Quick)
                                 && let Some(handle) = popup
                             {
                                 let _ =
@@ -169,8 +169,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             updates.handle(action, &update_sender);
                             cx.refresh_windows();
                         }
-                        platform::Event::TrayCheckUpdates => {
-                            updates.handle(update::Action::Check(true), &update_sender);
+                        platform::Event::TrayQuickUpdate => {
+                            let _ = update_sender
+                                .send_blocking(platform::Event::Update(update::Action::Quick));
                             let _ = update_sender
                                 .send_blocking(platform::Event::Open(platform::last_app()));
                             let _ = update_sender.send_blocking(platform::Event::ShowUpdates);
@@ -179,7 +180,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                             if matches!(state, update::State::Restarting) {
                                 cx.quit();
                             }
-                            *updates.state.borrow_mut() = state;
+                            updates.receive(state, &update_sender);
                             cx.refresh_windows();
                         }
                         platform::Event::Clip { clip, own_write } => {

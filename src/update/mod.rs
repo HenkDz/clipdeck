@@ -45,8 +45,9 @@ impl State {
         matches!(self, Self::Available(_) | Self::Ready(_))
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
+    Quick,
     Check(bool),
     Download,
     Install,
@@ -57,6 +58,7 @@ type Work =
     Box<dyn FnOnce(async_channel::Sender<crate::platform::Event>) -> Result<State, String> + Send>;
 pub struct Controller {
     pub state: Shared,
+    quick: bool,
 }
 fn epoch() -> u64 {
     SystemTime::now()
@@ -90,6 +92,40 @@ impl Controller {
         };
         Self {
             state: Rc::new(RefCell::new(state)),
+            quick: false,
+        }
+    }
+    // Only an explicit "Update and restart" may continue past a check.
+    // Consume the request on failure or completion so it cannot leak to a later daily check.
+    fn next(&mut self, requested: bool) -> Option<Action> {
+        self.quick |= requested;
+        if !self.quick {
+            return None;
+        }
+        match &*self.state.borrow() {
+            State::Checking | State::Downloading(..) => None,
+            State::Available(_) => Some(Action::Download),
+            State::Ready(_) => {
+                self.quick = false;
+                Some(Action::Install)
+            }
+            State::Idle | State::Current | State::Message(_) | State::Error(_) if requested => {
+                Some(Action::Check(true))
+            }
+            _ => {
+                self.quick = false;
+                None
+            }
+        }
+    }
+    pub fn receive(
+        &mut self,
+        state: State,
+        sender: &async_channel::Sender<crate::platform::Event>,
+    ) {
+        *self.state.borrow_mut() = state;
+        if let Some(action) = self.next(false) {
+            self.handle(action, sender);
         }
     }
     pub fn handle(
@@ -97,10 +133,17 @@ impl Controller {
         action: Action,
         sender: &async_channel::Sender<crate::platform::Event>,
     ) {
+        if action == Action::Quick {
+            if let Some(action) = self.next(true) {
+                self.handle(action, sender);
+            }
+            return;
+        }
         if self.state.borrow().busy() {
             return;
         }
         let (next, work): (State, Work) = match action {
+            Action::Quick => unreachable!(),
             Action::Check(manual) => {
                 if !manual {
                     if !crate::config::Config::load().is_ok_and(|c| c.check_updates) {
@@ -195,4 +238,57 @@ pub fn schedule(sender: async_channel::Sender<crate::platform::Event>) {
             std::thread::sleep(Duration::from_secs(3600));
         }
     });
+}
+
+#[cfg(test)]
+mod quick_tests {
+    use super::*;
+    fn controller(state: State) -> Controller {
+        Controller {
+            state: Rc::new(RefCell::new(state)),
+            quick: false,
+        }
+    }
+    fn release() -> Release {
+        Release {
+            manifest: manifest::Manifest {
+                version: "1.0.0".parse().unwrap(),
+                size: 42,
+                hash: String::new(),
+                schema: 5,
+                notes: String::new(),
+            },
+            bytes: vec![],
+            signature: vec![],
+        }
+    }
+    #[test]
+    fn explicit_update_follows_check_download_and_verification() {
+        let mut c = controller(State::Idle);
+        assert_eq!(c.next(true), Some(Action::Check(true)));
+        *c.state.borrow_mut() = State::Checking;
+        assert_eq!(c.next(true), None);
+        *c.state.borrow_mut() = State::Available(release());
+        assert_eq!(c.next(false), Some(Action::Download));
+        *c.state.borrow_mut() = State::Downloading(21, 42);
+        assert_eq!(c.next(false), None);
+        *c.state.borrow_mut() = State::Ready(stage::Stage {
+            dir: Default::default(),
+            release: release(),
+        });
+        assert_eq!(c.next(false), Some(Action::Install));
+        assert_eq!(c.next(false), None);
+    }
+    #[test]
+    fn passive_checks_never_install_and_errors_clear_intent() {
+        for end in [State::Current, State::Error("checksum failed".into())] {
+            let mut c = controller(State::Available(release()));
+            assert_eq!(c.next(false), None);
+            assert_eq!(c.next(true), Some(Action::Download));
+            *c.state.borrow_mut() = end;
+            assert_eq!(c.next(false), None);
+            *c.state.borrow_mut() = State::Available(release());
+            assert_eq!(c.next(false), None);
+        }
+    }
 }

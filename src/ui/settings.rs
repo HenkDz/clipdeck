@@ -401,6 +401,15 @@ impl Popup {
                 }),
             );
 
+        let preview = Switch::new("preview-dialog")
+            .checked(config.preview_dialog)
+            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                match Config::save(&[("preview_dialog", checked.to_string())]) {
+                    Ok(()) => this.config.preview_dialog = *checked,
+                    Err(e) => this.status = Some(Status::Error(e.to_string())),
+                }
+                cx.notify();
+            }));
         let keep = Switch::new("keep-open-switch")
             .checked(config.keep_open)
             .on_click(cx.listener(|this, checked: &bool, window, cx| {
@@ -498,6 +507,12 @@ impl Popup {
                 "Start with Windows",
                 "Runs in the background when you sign in",
                 startup,
+                p,
+            ))
+            .child(row(
+                "Centered preview dialog",
+                "Open previews and editors in a larger window",
+                preview,
                 p,
             ))
             .child(row("List density", "Ctrl+D switches it too", density, p))

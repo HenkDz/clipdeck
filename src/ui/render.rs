@@ -254,6 +254,14 @@ impl Render for Popup {
         } else {
             0xd6d5d0
         };
+        crate::platform::preview_dialog(
+            window,
+            self.config.preview_dialog
+                && matches!(
+                    self.view,
+                    View::Image { .. } | View::Text { .. } | View::Gallery(_) | View::Edit { .. }
+                ),
+        );
         let native = crate::platform::native_border(window, border);
         let content = if matches!(self.view, View::List) {
             div()
@@ -390,15 +398,18 @@ impl Render for Popup {
                     || {
                         status_line(
                             IconName::Info,
-                            "Update available · view update".into(),
+                            "Update available · Update and restart".into(),
                             p.secondary,
                             p,
                         )
                         .id("update-available")
                         .role(Role::Button)
-                        .aria_label("Open updates")
+                        .aria_label("Update and restart")
                         .cursor_pointer()
-                        .on_click(cx.listener(|this, _, window, cx| this.open_updates(window, cx)))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            (this.update_action)(crate::update::Action::Quick);
+                            this.open_updates(window, cx);
+                        }))
                     },
                 ),
             )

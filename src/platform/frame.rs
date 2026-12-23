@@ -88,7 +88,49 @@ fn edge_hit(rect: RECT, x: i32, y: i32, border: i32, corner: i32) -> Option<u32>
     })
 }
 
+// The same native window becomes a temporary preview dialog. Leave the
+// persisted list geometry alone, including when the dialog is resized.
+static RETURN_TO: Mutex<Option<RECT>> = Mutex::new(None);
+fn centered(work: RECT) -> RECT {
+    let dx = (work.right - work.left) / 20;
+    let dy = (work.bottom - work.top) / 20;
+    RECT {
+        left: work.left + dx,
+        right: work.right - dx,
+        top: work.top + dy,
+        bottom: work.bottom - dy,
+    }
+}
+pub fn preview_dialog(window: &gpui::Window, open: bool) {
+    use windows::Win32::Graphics::Gdi::*;
+    let mut saved = RETURN_TO.lock().unwrap();
+    if open == saved.is_some() {
+        return;
+    }
+    let Some(h) = hwnd(window) else { return };
+    if open {
+        let Some(before) = rect(window) else { return };
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if unsafe { GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut info) }
+            .as_bool()
+        {
+            *saved = Some(before);
+            place(h, centered(info.rcWork));
+        }
+    } else if let Some(before) = saved.take() {
+        place(h, before)
+    }
+}
+pub(super) fn reset_preview() {
+    RETURN_TO.lock().unwrap().take();
+}
 fn remember_bounds(h: HWND) {
+    if RETURN_TO.lock().unwrap().is_some() {
+        return;
+    }
     let mut rect = RECT::default();
     unsafe {
         if GetWindowRect(h, &mut rect).is_err() {
@@ -391,6 +433,16 @@ mod tests {
         assert!(!dismiss_on_foreground(false, true, false));
         assert!(!dismiss_on_foreground(true, false, false));
         assert!(!dismiss_on_foreground(true, true, false));
+    }
+    #[test]
+    fn dialog_centers_in_secondary_work_area() {
+        let r = centered(RECT {
+            left: -1920,
+            top: 40,
+            right: 0,
+            bottom: 1080,
+        });
+        assert_eq!((r.left, r.top, r.right, r.bottom), (-1824, 92, -96, 1028));
     }
     #[test]
     fn resize_edges_and_corners() {

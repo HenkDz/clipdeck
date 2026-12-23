@@ -136,6 +136,7 @@ impl Target {
 
 // Raw native handles are obtained and consumed only at this platform boundary.
 pub fn configure_popup(window: &gpui::Window) {
+    super::frame::reset_preview();
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     if let Ok(handle) = HasWindowHandle::window_handle(window)
         && let RawWindowHandle::Win32(handle) = handle.as_raw()

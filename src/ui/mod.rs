@@ -15,6 +15,7 @@ mod widgets;
 pub use popup::{Hooks, Popup, SetHotkey};
 pub use theme::sync_theme;
 mod collections;
+mod ink;
 mod markup;
 mod pixels;
 mod sequence;

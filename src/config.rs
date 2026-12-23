@@ -34,6 +34,7 @@ pub struct Config {
     pub width: u32,
     pub height: u32,
     pub keep_open: bool,
+    pub preview_dialog: bool,
     pub check_updates: bool,
     /// Last top-left corner in screen pixels, used while the popup is kept open.
     pub position: Option<(i32, i32)>,
@@ -49,6 +50,7 @@ impl Default for Config {
             width: 480,
             height: 520,
             keep_open: false,
+            preview_dialog: true,
             check_updates: false,
             position: None,
         }
@@ -122,6 +124,9 @@ impl Config {
             } else {
                 eprintln!("Invalid keep_open; using default");
             }
+        }
+        if let Some(b) = value.get("preview_dialog").and_then(toml::Value::as_bool) {
+            config.preview_dialog = b;
         }
         let coordinate = |key| {
             value
@@ -215,6 +220,8 @@ mod tests {
         text = set_key(&text, "width", "600");
         let c = Config::parse(&text);
         assert_eq!(c.density, Density::Compact);
+        assert!(c.preview_dialog);
+        assert!(!Config::parse("preview_dialog = false").preview_dialog);
         assert_eq!((c.width, c.height, c.keep_open), (600, 700, true));
         assert_eq!(c.position, Some((-1200, 40)));
         assert_eq!((c.hotkey.as_str(), c.history_size), ("Ctrl+Alt+V", 50));

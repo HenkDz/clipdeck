@@ -135,14 +135,12 @@ Get `clipdeck-0.1.12-windows-x64.zip` from the
 Clipdeck runs in the background with a tray icon:
 
 - **Left-click** the tray icon to open the popup with search focused. Start typing immediately, or click again to close it.
-- **Right-click** for Open, Pause recording, Settings, Check for updates and Quit.
+- **Right-click** for Open, Pause recording, Settings, Update and restart if available, and Quit.
 - Starting it a second time just opens the running copy.
 
 ### Updates
 
-Choose **Check for updates** in Settings. The tray menu also opens this section and starts
-a check. Clipdeck shows the new version and release notes, downloads and verifies it, then
-offers **Update and restart**. After restarting, Clipdeck opens to the Updates section in Settings.
+Right-click the tray icon and choose **Update and restart if available**. Clipdeck checks GitHub, verifies the signed update, installs it and restarts. If already current, it stays open. You can also click the update banner in the main popup. Background checks never install updates on their own. Use **Check for updates** in Settings to review release notes first.
 Daily background checks are optional and off by default. The app folder must be writable.
 
 v0.1.1 and earlier need one manual upgrade to gain the updater. Your history
@@ -256,3 +254,7 @@ Combine app:chrome, type:image, today, pinned:yes or size:>1mb with a search phr
 ### Sequential paste
 
 Select clips with Ctrl+click or Shift+click and open Sequential paste from the menu or with Ctrl+Shift+Q. Arrange them and press Start. In the destination app, press and release Ctrl+Alt+V once per item. You can switch fields or apps between presses. Reopen Sequential paste to review or stop the queue. The temporary shortcut is released when the queue finishes. The queue is local to this session and follows history retention.
+
+### Centered previews and screenshot annotations
+
+Previews and editors use a large centered dialog by default. Turn off Settings → Window → Centered preview dialog to keep the compact layout. In a screenshot preview, select Edit. Drag an arrow to see its direction and tip as you draw. Choose Pen for freehand strokes, Circle for ovals (hold Shift for a circle), or Steps to number each click. Ctrl+Z undoes a mark and restores the next step number. Copy or paste the result without changing the original.
