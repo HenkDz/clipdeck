@@ -44,6 +44,7 @@ pub enum Event {
         plain: bool,
     },
     ImageLocationChanged,
+    Indexed,
     /// A clip was dropped into another app.
     Dropped {
         id: i64,
@@ -65,3 +66,4 @@ pub enum Event {
     ShowUpdates,
     Error(String),
 }
+pub mod ocr;

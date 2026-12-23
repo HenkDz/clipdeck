@@ -119,6 +119,7 @@ pub fn migrate(db: &mut Connection) -> Result<bool> {
             )?;
         }
         tx.execute_batch("CREATE INDEX IF NOT EXISTS clips_order ON clips(pinned DESC,rank DESC)")?;
+        tx.execute_batch("CREATE TABLE IF NOT EXISTS image_text(clip_id INTEGER PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, body TEXT NOT NULL)")?;
         let had_fts: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='clips_fts')",
             [],

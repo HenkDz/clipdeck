@@ -13,6 +13,7 @@ use std::{path::Path, sync::Arc};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Command {
     Preview,
+    CopyText,
     OpenExternal,
     OpenLocation,
     Paste(bool),
@@ -96,6 +97,32 @@ impl Popup {
         self.status = None;
         let result: Result<(), String> = (|| {
             match cmd {
+                Command::CopyText => {
+                    self.status = Some(Status::Info("Reading image text…".into()));
+                    let clipboard = self.clipboard;
+                    let task = cx.background_spawn(async move {
+                        let text = platform::ocr::read(id)?;
+                        if text.trim().is_empty() {
+                            return Err("No text found in this image".to_string());
+                        }
+                        clipboard
+                            .write_clip(&crate::clip::Clip::text(text, "Windows OCR".into()), true)
+                            .map_err(|e| e.to_string())?;
+                        Ok::<_, String>(())
+                    });
+                    cx.spawn(async move |this, cx| {
+                        let result = task.await;
+                        let _ = this.update(cx, |this, cx| {
+                            this.status = Some(match result {
+                                Ok(()) => Status::Info("Image text copied".into()),
+                                Err(e) => Status::Error(e),
+                            });
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                    return Ok(());
+                }
                 Command::Preview => {
                     self.focus.focus(window, cx);
                     match clip.kind.as_str() {

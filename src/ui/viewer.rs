@@ -292,7 +292,29 @@ impl Popup {
                 cx,
             ))
             .child(well)
-            .child(strip)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .justify_center()
+                    .gap(S1)
+                    .child(strip)
+                    .child(
+                        super::widgets::icon_button(
+                            "ocr",
+                            IconName::TextAlignStart,
+                            "Copy text from image · Ctrl+Shift+C",
+                            px(30.),
+                            p,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.command(id, Command::CopyText, window, cx)
+                            },
+                        )),
+                    ),
+            )
             .child(
                 div()
                     .px(S2)

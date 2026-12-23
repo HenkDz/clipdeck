@@ -225,6 +225,11 @@ impl Popup {
             .detach();
         }
     }
+    pub fn refresh_search(&mut self, cx: &mut Context<Self>) {
+        if matches!(self.view, View::List) && !self.input.read(cx).value().is_empty() {
+            self.reload(cx);
+        }
+    }
     fn first_page(&mut self, cx: &mut Context<Self>) {
         self.clips.clear();
         self.reload(cx);
@@ -413,6 +418,11 @@ impl Popup {
                     "delete" => self.remove_image(window, cx),
                     _ => self.step_image(key == "right", cx),
                 }
+                true
+            }
+            View::Image { id, .. } if ctrl && mods.shift && key == "c" => {
+                let id = *id;
+                self.command(id, Command::CopyText, window, cx);
                 true
             }
             View::Text { id, .. } | View::Image { id, .. } => {

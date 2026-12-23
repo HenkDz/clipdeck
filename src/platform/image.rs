@@ -1,5 +1,5 @@
 use std::io::Cursor;
-fn decode_png(png: &[u8]) -> Result<image::DynamicImage, String> {
+pub(crate) fn decode_png(png: &[u8]) -> Result<image::DynamicImage, String> {
     let (width, height) =
         image::ImageReader::with_format(Cursor::new(png), image::ImageFormat::Png)
             .into_dimensions()

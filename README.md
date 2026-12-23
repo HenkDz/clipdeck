@@ -240,3 +240,7 @@ No license has been chosen yet. Until one is added, all rights are reserved.
 ### Browse clipboard images
 
 Press Space on a captured image, then use Left and Right or the thumbnail strip to browse matching screenshots. Ctrl+wheel zooms, double-click switches between fit and actual pixels, and dragging pans. Enter pastes, Ctrl+C copies, Delete removes the current image, and Esc returns to its row. File groups keep their own gallery.
+
+### Search inside screenshots
+
+Clipdeck uses Windows OCR on this PC to index text in new and existing captured images in the background. Right-click a screenshot and choose Copy text from image, or use Ctrl+Shift+C in preview. Recognition depends on installed Windows OCR languages. Recognized text stays in local history with its image.

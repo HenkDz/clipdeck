@@ -60,6 +60,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         eprintln!("Seeded fixtures (retention still applies; set history_size >= 5000)");
     }
     eprintln!("SQLite FTS5 trigram search: {}", store.fts);
+    let ocr = platform::ocr::worker(sender.clone());
     platform::set_geometry(platform::Geometry {
         size: (config.width, config.height),
         position: config.position,
@@ -149,6 +150,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                     Ok(Some(id)) => {
                                         platform::set_current(id, clip.sequence);
                                         if clip.kind == "image" {
+                                            let _ = ocr.try_send(());
                                             let mut clip = clip.clone();
                                             clip.id = id;
                                             let sender = source_sender.clone();
@@ -228,6 +230,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                                 ("y", y.to_string()),
                             ]) {
                                 eprintln!("Save window size: {error}");
+                            }
+                        }
+                        platform::Event::Indexed => {
+                            if platform::popup_visible()
+                                && let Some(view) = &view
+                            {
+                                view.update(cx, |v, cx| v.refresh_search(cx));
                             }
                         }
                         platform::Event::ImageLocationChanged => {

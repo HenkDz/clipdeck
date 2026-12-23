@@ -26,7 +26,7 @@ pub fn known_folder(id: &GUID) -> Result<PathBuf, String> {
         path
     }
 }
-fn database(read_only: bool) -> Result<Connection, String> {
+pub(super) fn database(read_only: bool) -> Result<Connection, String> {
     let path = crate::config::directory()
         .map_err(|e| e.to_string())?
         .join("history.db");

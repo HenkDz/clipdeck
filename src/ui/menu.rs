@@ -16,6 +16,7 @@ use gpui_kit_assets::IconName;
 fn glyph(cmd: Command) -> IconName {
     match cmd {
         Command::Preview => IconName::Eye,
+        Command::CopyText => IconName::TextAlignStart,
         Command::OpenLocation => IconName::FolderOpen,
         Command::OpenExternal | Command::Open => IconName::ExternalLink,
         Command::Paste(false) | Command::PasteFile(_) => IconName::ClipboardPaste,
@@ -157,6 +158,14 @@ pub(super) fn build(
         id,
         Command::Preview,
     ));
+    if clip.kind == "image" {
+        menu = menu.item(item(
+            "Copy text from image",
+            view.clone(),
+            id,
+            Command::CopyText,
+        ));
+    }
     if media {
         menu = menu
             .item(item(
