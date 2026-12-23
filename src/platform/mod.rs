@@ -11,7 +11,7 @@ mod clipboard;
 mod focus;
 mod foreground;
 mod icon;
-mod image;
+pub(crate) mod image;
 mod instance;
 pub mod locations;
 mod outside_click;

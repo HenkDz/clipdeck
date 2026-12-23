@@ -357,6 +357,10 @@ impl Popup {
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let scroll = self.list.logical_scroll_top();
         let image = matches!(self.view, View::Image { .. });
+        if image && self.viewer.editor.take().is_some() {
+            cx.notify();
+            return;
+        }
         self.view.back(&mut self.history);
         if image {
             self.viewer = Default::default();
@@ -392,6 +396,17 @@ impl Popup {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         let ctrl = mods.control && !mods.alt;
+        if self.viewer.editor.is_some() && matches!(self.view, View::Image { .. }) {
+            match key {
+                "escape" => self.back(window, cx),
+                "c" if ctrl => self.export_edit(false, window, cx),
+                "enter" => self.export_edit(true, window, cx),
+                "z" if ctrl => self.undo_edit(cx),
+                _ => {}
+            }
+            cx.stop_propagation();
+            return;
+        }
         let handled = match &mut self.view {
             View::List => {
                 // A header drag ends outside GPUI, leaving focus on the root.
@@ -554,6 +569,9 @@ impl Popup {
                 ("Ctrl+D", "density"),
                 ("Ctrl+,", "settings"),
             ],
+            View::Image { .. } if self.viewer.editor.is_some() => {
+                &[("Drag", "apply"), ("Ctrl+Z", "undo"), ("Esc", "cancel")]
+            }
             View::Image { .. } => &[
                 ("← →", "browse"),
                 ("Ctrl+wheel", "zoom"),

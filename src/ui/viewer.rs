@@ -14,6 +14,7 @@ use std::{
 
 #[derive(Default)]
 pub(super) struct Viewer {
+    pub(super) editor: Option<super::markup::Editor>,
     ids: Vec<i64>,
     index: usize,
     cache: HashMap<i64, (Arc<Image>, String)>,
@@ -172,6 +173,9 @@ impl Popup {
     ) -> AnyElement {
         let p = palette(cx);
         let v = &self.viewer;
+        if let Some(editor) = &v.editor {
+            return self.markup(editor, cx);
+        }
         let actions = vec![
             self.act(
                 id,
@@ -300,6 +304,10 @@ impl Popup {
                     .justify_center()
                     .gap(S1)
                     .child(strip)
+                    .child(
+                        super::widgets::button("edit-photo", None, "Edit", false, p)
+                            .on_click(cx.listener(|this, _, _, cx| this.begin_markup(cx))),
+                    )
                     .child(
                         super::widgets::icon_button(
                             "ocr",

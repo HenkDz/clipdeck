@@ -244,3 +244,7 @@ Press Space on a captured image, then use Left and Right or the thumbnail strip 
 ### Search inside screenshots
 
 Clipdeck uses Windows OCR on this PC to index text in new and existing captured images in the background. Right-click a screenshot and choose Copy text from image, or use Ctrl+Shift+C in preview. Recognition depends on installed Windows OCR languages. Recognized text stays in local history with its image.
+
+### Edit a screenshot copy
+
+Open a screenshot and choose Edit. Drag on the image to crop, blur, highlight, draw a box or add an arrow. Rotate, undo, copy or paste the edited PNG. Esc discards the edits and returns to the original. Blur is a visual effect, not secure redaction.
