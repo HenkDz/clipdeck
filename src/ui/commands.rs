@@ -37,7 +37,7 @@ pub(super) enum Command {
 pub(super) const TEXT_TRANSFORMS: [&str; 4] = ["UPPERCASE", "lowercase", "Trim spaces", "One line"];
 pub(super) const FILE_TRANSFORMS: [&str; 2] = ["Paths as text", "File names only"];
 
-fn png(bytes: Vec<u8>) -> Arc<Image> {
+pub(super) fn png(bytes: Vec<u8>) -> Arc<Image> {
     Arc::new(Image::from_bytes(ImageFormat::Png, bytes))
 }
 
@@ -100,47 +100,7 @@ impl Popup {
                     self.focus.focus(window, cx);
                     match clip.kind.as_str() {
                         "files" => self.open_gallery(&clip, cx),
-                        "image" => {
-                            self.view.open(
-                                &mut self.history,
-                                View::Image {
-                                    id,
-                                    image: None,
-                                    caption: format!("{} · {}", clip.text, clip.source),
-                                },
-                            );
-                            let task = cx.background_spawn(async move {
-                                platform::locations::load_clip(id).map(|c| c.payload)
-                            });
-                            cx.spawn(async move |this, cx| {
-                                let result = task.await;
-                                let _ = this.update(cx, |this, cx| {
-                                    let view = this.views_mut().find(|view| matches!(view, View::Image { id: shown, .. } if *shown == id));
-                                    if let Some(View::Image {
-                                        image,
-                                        caption,
-                                        ..
-                                    }) = view
-                                    {
-                                        match result {
-                                            Ok(bytes) => {
-                                                *caption = format!(
-                                                    "{} · PNG · {} · {} · {}",
-                                                    clip.text,
-                                                    size_label(bytes.len() as u64),
-                                                    clip.source,
-                                                    clip.age()
-                                                );
-                                                *image = Some(png(bytes));
-                                            }
-                                            Err(error) => this.status = Some(Status::Error(error)),
-                                        }
-                                        cx.notify();
-                                    }
-                                });
-                            })
-                            .detach();
-                        }
+                        "image" => self.start_images(id, cx)?,
                         _ => {
                             self.view
                                 .open(&mut self.history, View::Text { id, text: None });

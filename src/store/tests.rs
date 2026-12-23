@@ -574,3 +574,25 @@ mod cases {
         assert!(rest.next.is_none());
     }
 }
+
+#[test]
+fn screenshot_browsing_obeys_filters_and_crosses_pages() {
+    use super::*;
+    let mut s = Store::from_connection(Connection::open_in_memory().unwrap(), 300, 16).unwrap();
+    let mut ids = vec![];
+    for i in 0..106 {
+        let mut c = Clip::text(format!("shot {i}"), "fixture".into());
+        if i % 2 == 0 {
+            c.kind = "image".into();
+        }
+        let id = s.record(&c, false, false).unwrap().unwrap();
+        if i % 2 == 0 {
+            ids.insert(0, id);
+        }
+    }
+    assert_eq!(s.image_ids("", 0).unwrap(), ids);
+    assert_eq!(s.image_ids("shot 104", 2).unwrap(), [ids[0]]);
+    assert!(s.image_ids("", 5).unwrap().is_empty());
+    s.pin(ids[3]).unwrap();
+    assert_eq!(s.image_ids("", 5).unwrap(), [ids[3]]);
+}

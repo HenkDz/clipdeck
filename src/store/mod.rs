@@ -189,20 +189,7 @@ impl Store {
         Ok(self.page(query, 0, None, i64::MAX as usize - 1)?.clips)
     }
 
-    /// Continue strictly after the last visible row, even across the pinned boundary.
-    pub fn page(
-        &self,
-        query: &str,
-        filter: usize,
-        after: Option<Cursor>,
-        limit: usize,
-    ) -> Result<Page> {
-        let mut sql = String::from(
-            "SELECT id,kind,CASE WHEN kind='files' THEN text ELSE substr(text,1,512) END,
-             X'',thumbnail,source,created,updated,pinned,
-             CASE WHEN kind='files' AND text<>'' THEN length(text)-length(replace(text,char(10),''))+1 ELSE 0 END,
-             copies,file_path,screenshot_title,source_exe,pastes,plain_pastes,file_kinds,rank
-             FROM clips");
+    fn criteria(&self, sql: &mut String, query: &str, filter: usize) -> Result<Option<String>> {
         let q = query.to_lowercase();
         let pattern = (!q.is_empty()).then(|| {
             format!(
@@ -236,6 +223,42 @@ impl Store {
         } else if pattern.is_some() {
             sql.push_str(" AND search LIKE ?1 ESCAPE '\\'");
         }
+        Ok(pattern)
+    }
+
+    pub fn image_ids(&self, query: &str, filter: usize) -> Result<Vec<i64>> {
+        let mut sql = "SELECT id FROM clips".to_string();
+        let pattern = self.criteria(&mut sql, query, filter)?;
+        sql.push_str(" AND kind='image' ORDER BY pinned DESC,rank DESC,id ASC");
+        let mut stmt = self.db.prepare_cached(&sql)?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(pattern))?;
+        let mut ids = vec![];
+        while let Some(r) = rows.next()? {
+            ids.push(r.get(0)?);
+        }
+        Ok(ids)
+    }
+    pub fn thumbnail(&self, id: i64) -> Result<Vec<u8>> {
+        self.db
+            .query_row("SELECT thumbnail FROM clips WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+    }
+    /// Continue strictly after the last visible row, even across the pinned boundary.
+    pub fn page(
+        &self,
+        query: &str,
+        filter: usize,
+        after: Option<Cursor>,
+        limit: usize,
+    ) -> Result<Page> {
+        let mut sql = String::from(
+            "SELECT id,kind,CASE WHEN kind='files' THEN text ELSE substr(text,1,512) END,
+             X'',thumbnail,source,created,updated,pinned,
+             CASE WHEN kind='files' AND text<>'' THEN length(text)-length(replace(text,char(10),''))+1 ELSE 0 END,
+             copies,file_path,screenshot_title,source_exe,pastes,plain_pastes,file_kinds,rank
+             FROM clips");
+        let pattern = self.criteria(&mut sql, query, filter)?;
         // The existing clips_order index uses ascending rowid for tied ranks.
         if after.is_some() {
             sql.push_str(" AND (pinned,rank) <= (?2,?3) AND ((pinned,rank) < (?2,?3) OR id > ?4)");

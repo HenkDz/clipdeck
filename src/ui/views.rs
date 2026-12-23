@@ -123,7 +123,7 @@ impl Popup {
             )
     }
 
-    fn act(
+    pub(super) fn act(
         &self,
         id: i64,
         name: IconName,
@@ -210,60 +210,8 @@ impl Popup {
                     }))
                     .into_any_element()
             }
-            View::Image {
-                id,
-                image,
-                caption: info,
-            } => {
-                let id = *id;
-                let actions = vec![
-                    self.act(
-                        id,
-                        IconName::ExternalLink,
-                        "Open",
-                        Command::OpenExternal,
-                        false,
-                        cx,
-                    ),
-                    self.act(
-                        id,
-                        IconName::FolderOpen,
-                        "Show in folder",
-                        Command::OpenLocation,
-                        false,
-                        cx,
-                    ),
-                    self.act(
-                        id,
-                        IconName::ClipboardPaste,
-                        "Paste",
-                        Command::Paste(false),
-                        true,
-                        cx,
-                    ),
-                ];
-                let content = match image {
-                    Some(image) => img(image.clone())
-                        .size_full()
-                        .object_fit(ObjectFit::Contain)
-                        .into_any_element(),
-                    None => caption("Loading…", p).into_any_element(),
-                };
-                let info = info.clone();
-                column
-                    .child(self.bar(self.clip_title(id), None, actions, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .p(S3)
-                            .flex()
-                            .flex_col()
-                            .gap(S2)
-                            .child(well(p).child(content))
-                            .child(caption(info, p).text_center()),
-                    )
-                    .into_any_element()
+            View::Image { id, image, caption } => {
+                self.image_screen(*id, image.clone(), caption.clone(), window, cx)
             }
             View::Gallery(g) if g.open => self.file_preview(g, cx),
             View::Gallery(g) => self.gallery(g, window, cx),

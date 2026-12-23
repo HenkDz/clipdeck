@@ -14,3 +14,4 @@ mod views;
 mod widgets;
 pub use popup::{Hooks, Popup, SetHotkey};
 pub use theme::sync_theme;
+mod viewer;

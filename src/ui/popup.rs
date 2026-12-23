@@ -87,9 +87,10 @@ pub(super) struct Menu {
 }
 
 pub struct Popup {
+    pub(super) viewer: super::viewer::Viewer,
     pub(super) view: View,
     pub(super) history: Vec<View>,
-    next: Option<crate::store::Cursor>,
+    pub(super) next: Option<crate::store::Cursor>,
     pending: bool,
     pub(super) store: Rc<RefCell<Store>>,
     pub(super) input: Entity<InputState>,
@@ -135,6 +136,7 @@ impl Popup {
             super::sync_theme(Some(window), cx);
         });
         Self {
+            viewer: Default::default(),
             view: View::List,
             history: vec![],
             next: None,
@@ -192,6 +194,7 @@ impl Popup {
             self.status = None;
         }
         self.view = View::List;
+        self.viewer = Default::default();
         self.history.clear();
         self.menu = None;
         if !self.input.read(cx).value().is_empty() {
@@ -278,7 +281,7 @@ impl Popup {
         });
     }
 
-    fn load_more(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_more(&mut self, cx: &mut Context<Self>) {
         self.pending = false;
         let Some(cursor) = self.next else { return };
         let result = self.store.borrow().page(
@@ -348,7 +351,11 @@ impl Popup {
     /// Returns to the previous screen, keeping its state and focus.
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let scroll = self.list.logical_scroll_top();
+        let image = matches!(self.view, View::Image { .. });
         self.view.back(&mut self.history);
+        if image {
+            self.viewer = Default::default();
+        }
         if let View::Gallery(g) = &self.view {
             self.gallery_scroll.scroll_to_item(g.selected);
         }
@@ -359,6 +366,14 @@ impl Popup {
         }
         self.reload(cx);
         self.list.scroll_to(scroll);
+        if image
+            && let Some(ix) = self
+                .items
+                .iter()
+                .position(|i| i.is_some_and(|ix| Some(self.clips[ix].id) == self.selection.focus))
+        {
+            self.list.scroll_to_reveal_item(ix);
+        }
     }
     pub(super) fn key(
         &mut self,
@@ -393,6 +408,13 @@ impl Popup {
                 }
                 _ => false,
             },
+            View::Image { .. } if matches!(key, "left" | "right" | "delete") => {
+                match key {
+                    "delete" => self.remove_image(window, cx),
+                    _ => self.step_image(key == "right", cx),
+                }
+                true
+            }
             View::Text { id, .. } | View::Image { id, .. } => {
                 let id = *id;
                 match key {
@@ -522,9 +544,13 @@ impl Popup {
                 ("Ctrl+D", "density"),
                 ("Ctrl+,", "settings"),
             ],
-            View::Text { .. } | View::Image { .. } => {
-                &[("Enter", "paste"), ("Ctrl+C", "copy"), ("Esc", "back")]
-            }
+            View::Image { .. } => &[
+                ("← →", "browse"),
+                ("Ctrl+wheel", "zoom"),
+                ("Del", "delete"),
+                ("Esc", "back"),
+            ],
+            View::Text { .. } => &[("Enter", "paste"), ("Ctrl+C", "copy"), ("Esc", "back")],
             View::Gallery(g) if g.open => &[
                 ("Enter", "paste this file"),
                 ("← →", "next"),

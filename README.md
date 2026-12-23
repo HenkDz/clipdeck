@@ -236,3 +236,7 @@ bundled through `gpui-kit-assets`.
 ## License
 
 No license has been chosen yet. Until one is added, all rights are reserved.
+
+### Browse clipboard images
+
+Press Space on a captured image, then use Left and Right or the thumbnail strip to browse matching screenshots. Ctrl+wheel zooms, double-click switches between fit and actual pixels, and dragging pans. Enter pastes, Ctrl+C copies, Delete removes the current image, and Esc returns to its row. File groups keep their own gallery.
